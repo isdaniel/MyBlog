@@ -96,3 +96,4 @@ Azure Storage（私有，歌曲與狀態都存在這裡）
 - **試用網站：** <https://isdaniel.github.io/ai-music-azure/web/>
 - **需要邀請碼才能產生歌曲。** 想測試，或想了解實作細節、討論架構，歡迎聯繫我。
 - **聯絡方式：** 在 GitHub 上找 [isdaniel](https://github.com/isdaniel)，開 Issue 或發訊息都可以。
+- **Repo Url**: https://isdaniel.github.io/ai-music-azure/
