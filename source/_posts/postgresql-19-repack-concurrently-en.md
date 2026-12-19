@@ -83,16 +83,51 @@ Runnable on PG19 (Docker `postgres:19` is enough). Numbers to be filled in after
 ```sql
 SELECT version();
 
--- Primary key required: REPACK (CONCURRENTLY) fails without one,
--- so do not build this with CREATE TABLE AS.
+-- 1M rows. A primary key is required: REPACK (CONCURRENTLY)
+-- fails without a primary key or replica identity index,
+-- so do not build this table with CREATE TABLE AS.
 CREATE TABLE repack_demo (
     id integer PRIMARY KEY,
     payload text NOT NULL
 );
--- ... insert 1M rows, delete/update most of them, VACUUM,
--- then compare pg_total_relation_size before/after
--- REPACK (CONCURRENTLY) repack_demo;
+INSERT INTO repack_demo
+SELECT g, repeat('x', 200) FROM generate_series(1, 1000000) g;
+
+-- Update half the rows to create dead tuples and bloat
+UPDATE repack_demo SET payload = repeat('y', 200) WHERE id % 2 = 0;
+
+-- Table size after bloating
+SELECT pg_size_pretty(pg_total_relation_size('repack_demo'));
+
+-- Record the WAL starting point (psql variable, diffed below)
+SELECT pg_current_wal_lsn() AS lsn_before \gset
+
+\timing on
+REPACK (CONCURRENTLY, ANALYZE) repack_demo;
+\timing off
+
+-- Size after reclaiming, and WAL generated along the way
+SELECT pg_size_pretty(pg_total_relation_size('repack_demo')) AS size_after,
+       pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), :'lsn_before')) AS wal_generated;
 ```
+
+For the dead-tuple ratio, add the extension and query it before the repack:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS pgstattuple;
+SELECT * FROM pgstattuple('repack_demo');
+```
+
+The four numbers worth recording:
+
+| Metric | Before REPACK | After REPACK |
+|---|---|---|
+| Table size (`pg_total_relation_size`) | TBD | TBD |
+| Elapsed time | — | TBD |
+| WAL generated (LSN diff) | — | TBD |
+| Concurrent writes blocked? | — | TBD |
+
+To verify concurrency, keep a second session `UPDATE`-ing the same table while `REPACK (CONCURRENTLY)` runs: writes should not block, the data should be consistent afterwards, and `pg_locks` sampling shows how the locks change; watch progress in `pg_stat_progress_repack`. One documented trap is also worth testing directly: open a transaction, take a snapshot, leave it uncommitted, run the repack, then `SELECT` in that transaction and check whether it really sees an empty table.
 
 ## Upgrade checklist
 
